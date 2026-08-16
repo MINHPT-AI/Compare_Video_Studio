@@ -17,6 +17,7 @@ from typing import Optional
 
 from api.facebook_client import FacebookAPIError, check_post_published, post_comment
 from api.fanpages import get_decrypted_token
+from api.paths import get_schedule_lock
 from api.schedule import read_schedule, write_schedule
 
 POLL_INTERVAL_SECONDS = 30
@@ -103,27 +104,28 @@ async def _send_due_comments(row: dict, now: datetime) -> bool:
 
 
 async def _tick() -> None:
-    rows = read_schedule()
-    if not rows:
-        return
-    now = datetime.now(timezone.utc)
-    changed = False
+    async with get_schedule_lock():
+        rows = read_schedule()
+        if not rows:
+            return
+        now = datetime.now(timezone.utc)
+        changed = False
 
-    for row in rows:
-        if await _detect_publish(row, now):
-            changed = True
-
-        if row.get("trang_thai") == "posted" and row.get("comments_enabled") and row.get("comments") is None:
-            config = row.get("comments_config")
-            if config:
-                row["comments"] = _build_comment_queue(config, now)
+        for row in rows:
+            if await _detect_publish(row, now):
                 changed = True
 
-        if await _send_due_comments(row, now):
-            changed = True
+            if row.get("trang_thai") == "posted" and row.get("comments_enabled") and row.get("comments") is None:
+                config = row.get("comments_config")
+                if config:
+                    row["comments"] = _build_comment_queue(config, now)
+                    changed = True
 
-    if changed:
-        write_schedule(rows)
+            if await _send_due_comments(row, now):
+                changed = True
+
+        if changed:
+            write_schedule(rows)
 
 
 async def run_scheduler_loop() -> None:

@@ -93,7 +93,11 @@ textarea.form-control{resize:vertical;min-height:80px;line-height:1.5}
 .video-card-body{padding:14px 16px}
 .video-card-title{font-weight:700;font-size:.9rem;margin-bottom:4px}
 .video-card-meta{font-size:.75rem;color:var(--fg2)}
-.video-card-actions{display:flex;gap:6px;padding:10px 16px;border-top:1px solid var(--border)}
+.video-card-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;padding:10px 16px;border-top:1px solid var(--border)}
+.video-card-actions .btn{justify-content:center;text-align:center;text-decoration:none;white-space:nowrap}
+.library-pagination{display:flex;align-items:center;justify-content:center;gap:10px;margin-top:24px}
+.library-pagination[hidden]{display:none}
+.library-page-number[aria-current="page"]{border-color:var(--pink);color:#fff;background:var(--pink-dim)}
 .empty-state{text-align:center;padding:80px 20px;color:var(--fg3)}
 .empty-state .icon{font-size:4rem;margin-bottom:16px}
 .empty-state h3{font-size:1.1rem;color:var(--fg2);margin-bottom:8px}
@@ -289,6 +293,7 @@ textarea.form-control{resize:vertical;min-height:80px;line-height:1.5}
   <div id="video-grid" class="video-grid">
     <div class="empty-state" style="grid-column:1/-1"><div class="loading"><div class="loading-dot"></div><div class="loading-dot"></div><div class="loading-dot"></div></div></div>
   </div>
+  <div id="library-pagination" class="library-pagination" hidden></div>
 </div>
 
 <!-- ─────────────── CREATE WIZARD ─────────────── -->
@@ -487,6 +492,10 @@ textarea.form-control{resize:vertical;min-height:80px;line-height:1.5}
               <button class="btn btn-secondary btn-sm" onclick="triggerUpload('thumbnail')">⬆</button>
               <button class="btn btn-secondary btn-sm" onclick="copyFlowkitPrompt('thumbnail')">🌀</button>
             </div>
+            <select id="thumbnail_upload_mode" class="form-control" style="margin-top:6px;font-size:.72rem;padding:3px 6px;height:28px" title="Chế độ khi upload ảnh Thumbnail">
+              <option value="finished" selected>Thumbnail hoàn chỉnh — giữ nguyên</option>
+              <option value="background">Ảnh nền — áp dụng branding FITTIPS</option>
+            </select>
             <input type="file" id="upload-thumbnail" accept="image/*" style="display:none" onchange="handleUpload('thumbnail',this)">
           </div>
           <!-- CTA -->
@@ -1474,7 +1483,7 @@ function nav(page, el) {
   document.querySelectorAll('.nav-item').forEach(n => n.classList.remove('active'));
   document.getElementById('page-' + page).classList.add('active');
   if (el) el.classList.add('active');
-  const loaders = { library: loadLibrary, batch: loadBatchPage, avatars: loadAvatars, music: loadMusic, schedule: loadSchedulePage, 'content-gen': loadContentGenPage, settings: loadSettings };
+  const loaders = { library: () => loadLibrary(1), batch: loadBatchPage, avatars: loadAvatars, music: loadMusic, schedule: loadSchedulePage, 'content-gen': loadContentGenPage, settings: loadSettings };
   if (loaders[page]) loaders[page]();
 }
 
@@ -1588,13 +1597,82 @@ function showImageInBox(boxId, phId, url) {
 // ═══════════════════════════════════════════════════════════
 //  LIBRARY
 // ═══════════════════════════════════════════════════════════
-async function loadLibrary() {
-  const grid = document.getElementById('video-grid');
+const libraryState = { page: 1, pageSize: 8, total: 0, totalPages: 0, requestId: 0 };
+
+function renderLibraryPagination() {
+  const pagination = document.getElementById('library-pagination');
+  pagination.replaceChildren();
+  pagination.hidden = libraryState.totalPages <= 1;
+  if (pagination.hidden) return;
+
+  const previous = document.createElement('button');
+  previous.className = 'btn btn-secondary btn-sm';
+  previous.textContent = '← Trang trước';
+  previous.disabled = libraryState.page <= 1;
+  previous.addEventListener('click', () => loadLibrary(libraryState.page - 1));
+
+  let firstPage = Math.max(1, libraryState.page - 2);
+  const lastPage = Math.min(libraryState.totalPages, firstPage + 4);
+  firstPage = Math.max(1, lastPage - 4);
+  const pageButtons = [];
+  for (let page = firstPage; page <= lastPage; page += 1) {
+    const pageButton = document.createElement('button');
+    pageButton.className = 'btn btn-secondary btn-sm library-page-number';
+    pageButton.textContent = String(page);
+    if (page === libraryState.page) {
+      pageButton.setAttribute('aria-current', 'page');
+      pageButton.disabled = true;
+    }
+    pageButton.addEventListener('click', () => loadLibrary(page));
+    pageButtons.push(pageButton);
+  }
+
+  const next = document.createElement('button');
+  next.className = 'btn btn-secondary btn-sm';
+  next.textContent = 'Trang sau →';
+  next.disabled = libraryState.page >= libraryState.totalPages;
+  next.addEventListener('click', () => loadLibrary(libraryState.page + 1));
+
+  pagination.append(previous, ...pageButtons, next);
+}
+
+async function deleteLibraryVideo(event, slug, button) {
+  event.stopPropagation();
+  if (!slug || !confirm(`Xóa video "${slug}"? Không thể hoàn tác!`)) return;
+  button.disabled = true;
   try {
-    const videos = await api('/videos');
-    document.getElementById('library-count').textContent = `${videos.length} video`;
+    const response = await fetch(`/api/videos/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+    if (response.status !== 200 && response.status !== 202) {
+      const payload = await response.json().catch(() => null);
+      throw new Error(typeof payload?.detail === 'string' ? payload.detail : (response.statusText || 'Không thể xóa video'));
+    }
+    libraryState.total = Math.max(0, libraryState.total - 1);
+    const remainingPages = Math.max(1, Math.ceil(libraryState.total / libraryState.pageSize));
+    libraryState.page = Math.min(libraryState.page, remainingPages);
+    toast('Đã xóa video', 'success');
+    await loadLibrary(libraryState.page);
+  } catch (error) {
+    toast('Xóa thất bại: ' + error.message, 'error');
+    if (button.isConnected) button.disabled = false;
+  }
+}
+
+async function loadLibrary(page = libraryState.page) {
+  const grid = document.getElementById('video-grid');
+  const requestedPage = Math.max(1, Number.parseInt(page, 10) || 1);
+  const requestId = ++libraryState.requestId;
+  try {
+    const response = await api(`/videos/library?page=${encodeURIComponent(requestedPage)}&page_size=${encodeURIComponent(libraryState.pageSize)}`);
+    if (requestId !== libraryState.requestId) return;
+    const videos = Array.isArray(response?.items) ? response.items : [];
+    libraryState.page = Math.max(1, Number(response?.page) || requestedPage);
+    libraryState.pageSize = Math.max(1, Number(response?.page_size) || 8);
+    libraryState.total = Math.max(0, Number(response?.total) || 0);
+    libraryState.totalPages = Math.max(0, Number(response?.total_pages) || 0);
+    document.getElementById('library-count').textContent = `${libraryState.total} video`;
     if (!videos.length) {
       grid.innerHTML = `<div class="empty-state" style="grid-column:1/-1"><div class="icon">🎬</div><h3>Chưa có video nào</h3><p>Bấm "Tạo Video Mới" để bắt đầu!</p></div>`;
+      renderLibraryPagination();
       return;
     }
     const cards = videos.map(v => {
@@ -1603,13 +1681,23 @@ async function loadLibrary() {
       card.className = 'video-card';
       card.addEventListener('click', () => openVideoDetail(slug));
 
+      const a = String(v.topic_a || '').trim();
+      const b = String(v.topic_b || '').trim();
+      const name = String(v.name || '').trim();
+      const safeSlug = String(slug || '').trim();
+      const displayTitle = (a && b) ? `${a} vs ${b}` : (a || b || name || safeSlug || 'Video');
+
+      card.setAttribute('aria-label', displayTitle);
+      card.setAttribute('title', displayTitle);
+
       const thumb = document.createElement('div');
       thumb.className = 'video-thumb-inner';
-      const thumbnailUrl = safeMediaUrl(v.thumbnail);
-      if (thumbnailUrl) {
+      const thumbnailUrl = versionMediaUrl(v.thumbnail, v.asset_revisions?.thumbnail);
+      const hasThumbnail = Boolean(thumbnailUrl);
+      if (hasThumbnail) {
         const img = document.createElement('img');
         img.src = thumbnailUrl;
-        img.alt = String(v.name || '');
+        img.alt = displayTitle;
         img.loading = 'lazy';
         thumb.appendChild(img);
       } else {
@@ -1632,38 +1720,68 @@ async function loadLibrary() {
 
       const body = document.createElement('div');
       body.className = 'video-card-body';
-      const title = document.createElement('div');
-      title.className = 'video-card-title';
-      title.textContent = `${v.topic_a || ''} vs ${v.topic_b || ''}`;
+      if (!hasThumbnail) {
+        const title = document.createElement('div');
+        title.className = 'video-card-title';
+        title.textContent = displayTitle;
+        body.appendChild(title);
+      }
       const meta = document.createElement('div');
       meta.className = 'video-card-meta';
       meta.textContent = `${Array.isArray(v.renders) ? v.renders.length : 0} renders · ${v.duration || 0}s · ${v.line_count || 12} dòng`;
-      body.append(title, meta);
+      body.appendChild(meta);
 
       const actions = document.createElement('div');
       actions.className = 'video-card-actions';
       const renderUrl = safeMediaUrl(v.latest_render);
-      if (renderUrl) {
-        const play = document.createElement('button');
-        play.className = 'btn btn-primary btn-sm';
-        play.textContent = '▶ Xem';
-        play.addEventListener('click', event => { event.stopPropagation(); playVideo(slug, renderUrl); });
-        actions.appendChild(play);
-      }
+      const play = document.createElement('button');
+      play.className = 'btn btn-primary btn-sm';
+      play.textContent = '▶ Xem';
+      play.disabled = !renderUrl;
+      play.addEventListener('click', event => { event.stopPropagation(); if (renderUrl) playVideo(slug, renderUrl); });
+      actions.appendChild(play);
+
       const detail = document.createElement('button');
       detail.className = 'btn btn-secondary btn-sm';
       detail.textContent = '📋 Chi tiết';
       detail.addEventListener('click', event => { event.stopPropagation(); openVideoDetail(slug); });
       actions.appendChild(detail);
+
+      if (renderUrl) {
+        const download = document.createElement('a');
+        download.className = 'btn btn-secondary btn-sm';
+        download.textContent = '⬇ Tải MP4';
+        download.href = renderUrl;
+        download.download = '';
+        download.addEventListener('click', event => event.stopPropagation());
+        actions.appendChild(download);
+      } else {
+        const download = document.createElement('button');
+        download.className = 'btn btn-secondary btn-sm';
+        download.textContent = '⬇ Tải MP4';
+        download.disabled = true;
+        download.addEventListener('click', event => event.stopPropagation());
+        actions.appendChild(download);
+      }
+
+      const remove = document.createElement('button');
+      remove.className = 'btn btn-danger btn-sm';
+      remove.textContent = '🗑 Xóa';
+      remove.addEventListener('click', event => deleteLibraryVideo(event, slug, remove));
+      actions.appendChild(remove);
+
       card.append(thumb, body, actions);
       return card;
     });
     grid.replaceChildren(...cards);
+    renderLibraryPagination();
   } catch (e) {
+    if (requestId !== libraryState.requestId) return;
     const error = document.createElement('div');
     error.style.cssText = 'color:#f87171;padding:20px';
     error.textContent = `Lỗi: ${e.message}`;
     grid.replaceChildren(error);
+    document.getElementById('library-pagination').hidden = true;
   }
 }
 
@@ -1729,7 +1847,7 @@ async function openVideoDetail(slug) {
           ? `<div style="background:#000;border-radius:18px;overflow:hidden;aspect-ratio:9/16;max-height:60vh;display:flex;align-items:center;justify-content:center"><video controls src="${escHtml(cacheBustUrl(safeMediaUrl(v.latest_render)))}" style="width:100%;height:100%;object-fit:contain"></video></div>
              <div style="margin-top:10px;display:flex;gap:8px"><a href="${escHtml(cacheBustUrl(safeMediaUrl(v.latest_render)))}" download class="btn btn-secondary" style="text-decoration:none">⬇ Download</a></div>`
           : `<div style="aspect-ratio:9/16;max-height:60vh;background:var(--bg3);border-radius:18px;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;color:var(--fg3)">
-               ${safeMediaUrl(v.thumbnail) ? `<img src="${escHtml(safeMediaUrl(v.thumbnail))}" style="width:100%;height:100%;object-fit:cover;border-radius:18px;opacity:.5">` : '<div style="font-size:3rem">📝</div>'}
+               ${safeMediaUrl(v.thumbnail) ? `<img src="${escHtml(versionMediaUrl(v.thumbnail, v.asset_revisions?.thumbnail))}" style="width:100%;height:100%;object-fit:cover;border-radius:18px;opacity:.5">` : '<div style="font-size:3rem">📝</div>'}
                <div style="position:absolute;text-align:center">
                  <div style="font-size:1.5rem;margin-bottom:8px">📝 Chưa render</div>
                  <button class="btn btn-primary" onclick="renderDirectly()">🚀 Render Ngay</button>
@@ -1845,6 +1963,16 @@ function safeMediaUrl(url) {
   } catch (_) {
     return '';
   }
+}
+
+function versionMediaUrl(url, version) {
+  const safeUrl = safeMediaUrl(url);
+  if (!safeUrl) return '';
+  const normalizedVersion = String(version ?? '').trim();
+  if (!normalizedVersion) return safeUrl;
+  const parsed = new URL(safeUrl, location.origin);
+  parsed.searchParams.set('v', normalizedVersion);
+  return parsed.pathname + parsed.search;
 }
 
 function cacheBustUrl(url) {
@@ -2029,6 +2157,9 @@ async function deleteVideo() {
   const slug = String(displayedVideo?.slug || '');
   if (!slug) { toast('Không xác định được video đang hiển thị', 'error'); return; }
   if (!confirm(`Xóa video "${slug}"? Không thể hoàn tác!`)) return;
+  const deleteButton = document.getElementById('btn-delete');
+  if (deleteButton) deleteButton.disabled = true;
+  releaseDetailMedia(slug);
   try {
     await api(`/videos/${encodeURIComponent(slug)}`, { method: 'DELETE' });
     if (S.currentVideo !== displayedVideo) return;
@@ -2036,7 +2167,37 @@ async function deleteVideo() {
     S.slug = null;
     toast('Đã xóa video', 'success');
     nav('library', document.querySelector('[data-page=library]'));
-  } catch (e) { toast('Xóa thất bại: ' + e.message, 'error'); }
+  } catch (e) {
+    toast('Xóa thất bại: ' + e.message, 'error');
+    if (S.currentVideo === displayedVideo) {
+      await openVideoDetail(slug).catch(() => {});
+    }
+  } finally {
+    if (deleteButton?.isConnected) deleteButton.disabled = false;
+  }
+}
+
+function releaseDetailMedia(slug) {
+  const encodedSlug = encodeURIComponent(String(slug || ''));
+  const mediaPrefix = `/media/videos/${encodedSlug}/`;
+  const belongsToVideo = url => {
+    if (!url) return false;
+    try {
+      return new URL(String(url), location.origin).pathname.startsWith(mediaPrefix);
+    } catch (_) {
+      return false;
+    }
+  };
+
+  document.querySelectorAll('#detail-layout video, #scene-preview-video').forEach(video => {
+    if (!belongsToVideo(video.currentSrc || video.src)) return;
+    video.pause();
+    video.removeAttribute('src');
+    video.load(); // Abort active range requests and release the Windows file handle.
+  });
+  document.querySelectorAll('#detail-layout img').forEach(img => {
+    if (belongsToVideo(img.currentSrc || img.src)) img.removeAttribute('src');
+  });
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -2482,7 +2643,13 @@ async function handleUpload(side, input) {
   }
   const form = new FormData(); form.append('file', file);
   try {
-    const r = await fetch(`/api/pipeline/${encodeURIComponent(slug)}/upload-card/${side}`, { method: 'POST', body: form });
+    let uploadUrl = `/api/pipeline/${encodeURIComponent(slug)}/upload-card/${side}`;
+    if (side === 'thumbnail') {
+      const modeEl = document.getElementById('thumbnail_upload_mode');
+      const mode = modeEl ? modeEl.value : 'finished';
+      uploadUrl += `?mode=${encodeURIComponent(mode)}`;
+    }
+    const r = await fetch(uploadUrl, { method: 'POST', body: form });
     if (!r.ok) {
       throw new Error(await uploadErrorMessage(r, slug));
     }

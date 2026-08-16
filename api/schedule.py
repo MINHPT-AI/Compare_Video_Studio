@@ -9,6 +9,7 @@ open), so:
 """
 import json
 import uuid
+from functools import wraps
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
@@ -18,8 +19,9 @@ from pydantic import BaseModel
 
 from api.facebook_client import FacebookAPIError, cancel_video, update_scheduled_time, upload_video
 from api.fanpages import get_decrypted_token, read_fanpages
-from api.paths import SCHEDULE_FILE, VIDEOS_DIR
+from api.paths import SCHEDULE_FILE, VIDEOS_DIR, get_schedule_lock
 from api.pipeline import get_pipeline_lock
+from api.video_deletion import is_delete_pending
 
 router = APIRouter()
 
@@ -33,6 +35,15 @@ FACEBOOK_MEDIA_LOCK_NOTICE = (
 
 class ScheduleMediaConflict(RuntimeError):
     """The local video changed or is busy at the Facebook hand-off boundary."""
+
+
+def _serialized_schedule_mutation(func):
+    """Keep every schedule read-modify-write transaction mutually exclusive."""
+    @wraps(func)
+    async def wrapped(*args, **kwargs):
+        async with get_schedule_lock():
+            return await func(*args, **kwargs)
+    return wrapped
 
 
 async def _upload_current_render(
@@ -115,6 +126,8 @@ def _done_videos_oldest_first() -> list[dict]:
     out = []
     for d in sorted(VIDEOS_DIR.iterdir(), key=lambda x: x.stat().st_mtime):
         if not d.is_dir() or d.name.startswith("."):
+            continue
+        if is_delete_pending(d):
             continue
         meta = _load_video_meta(d.name) or {}
         # Never upload a stale MP4 after the user has replaced Thumbnail/CTA.
@@ -280,6 +293,7 @@ def _find_lead_time_violation(occurrences: list[datetime]) -> Optional[str]:
 
 
 @router.post("/activate")
+@_serialized_schedule_mutation
 async def activate_schedule(req: ActivateReq):
     fanpages = {f["id"]: f for f in read_fanpages()}
     missing = [fid for fid in req.fanpage_ids if fid not in fanpages]
@@ -430,6 +444,7 @@ class EditTimeIn(BaseModel):
 
 
 @router.put("/{schedule_id}")
+@_serialized_schedule_mutation
 async def edit_schedule_time(schedule_id: str, req: EditTimeIn):
     rows = read_schedule()
     row = next((r for r in rows if r["id"] == schedule_id), None)
@@ -470,6 +485,7 @@ async def edit_schedule_time(schedule_id: str, req: EditTimeIn):
 
 # ── DELETE /{id} ────────────────────────────────────────────────────────────
 @router.delete("/{schedule_id}")
+@_serialized_schedule_mutation
 async def delete_schedule_row(schedule_id: str):
     rows = read_schedule()
     row = next((r for r in rows if r["id"] == schedule_id), None)

@@ -2,7 +2,6 @@
 import asyncio
 import errno
 import html
-import hashlib
 import json
 import logging
 import os
@@ -14,30 +13,30 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, HTTPException, UploadFile, File
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, HTTPException, UploadFile, File, Query
 from PIL import Image, UnidentifiedImageError
 from pydantic import BaseModel
 
 from api.paths import (
     WEBAPP_DIR, VIDEOS_DIR, SCRIPTS_DIR, TEMPLATES_DIR, AVATARS_DIR, MUSIC_DIR,
-    ENV_FILE, resolve_video_path, validate_video_slug,
+    ENV_FILE, resolve_video_path, validate_video_slug, _PIPELINE_LOCKS, get_pipeline_lock,
 )
-from api.thumbnail_processor import apply_fittips_thumbnail_branding
+from api.asset_metadata import (
+    asset_sha256 as _shared_asset_sha256,
+    is_fast_finalize_render as _shared_is_fast_finalize_render,
+    record_asset_change,
+    resolve_master_render as _shared_resolve_master_render,
+)
+from api.thumbnail_service import publish_thumbnail
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
-_PIPELINE_LOCKS: dict[str, asyncio.Lock] = {}
 INTRO_DUR = 3.0   # seconds for thumbnail + hook frame
 OUTRO_DUR = 5.0   # seconds for CTA frame
 MAX_IMAGE_UPLOAD_BYTES = 30 * 1024 * 1024
 MAX_IMAGE_UPLOAD_PIXELS = 20_000_000
 IMAGE_UPLOAD_CHUNK_BYTES = 1024 * 1024
-
-
-def get_pipeline_lock(slug: str) -> asyncio.Lock:
-    """Return the process-wide lock protecting one video's mutable state."""
-    return _PIPELINE_LOCKS.setdefault(slug, asyncio.Lock())
 
 
 class AssetPreflightError(ValueError):
@@ -296,34 +295,15 @@ async def _probe_video(path: Path) -> dict:
 
 
 def _asset_sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
+    return _shared_asset_sha256(path)
 
 
 def _is_fast_finalize_render(path: Path) -> bool:
-    """Identify public and staging filenames produced by Fast Finalize."""
-    name = path.name.lower()
-    return "_fast_" in path.stem.lower() or ".fast-finalize-" in name
+    return _shared_is_fast_finalize_render(path)
 
 
 def _resolve_master_render(meta: dict, renders_dir: Path) -> Optional[Path]:
-    """Resolve the latest full render without ever chaining a fast output."""
-    for key in ("master_render_filename", "latest_render_filename"):
-        name = meta.get(key)
-        if isinstance(name, str) and Path(name).name == name:
-            candidate = renders_dir / name
-            if candidate.is_file() and not _is_fast_finalize_render(candidate):
-                return candidate
-    renders = [
-        path for path in renders_dir.glob("*.mp4")
-        if path.is_file() and not _is_fast_finalize_render(path)
-    ] if renders_dir.is_dir() else []
-    if not renders:
-        return None
-    return max(renders, key=lambda path: (path.stat().st_mtime_ns, path.name))
+    return _shared_resolve_master_render(meta, renders_dir)
 
 
 def _record_fast_finalize_asset(dest: Path, asset_key: str) -> bool:
@@ -332,23 +312,9 @@ def _record_fast_finalize_asset(dest: Path, asset_key: str) -> bool:
     if not meta_path.is_file():
         return False
     meta = json.loads(meta_path.read_text(encoding="utf-8"))
-    revisions = dict(meta.get("asset_revisions") or {})
-    hashes = dict(meta.get("asset_hashes") or {})
-    revisions[asset_key] = int(revisions.get(asset_key, 0) or 0) + 1
-    hashes[asset_key] = _asset_sha256(dest)
-    meta["asset_revisions"] = revisions
-    meta["asset_hashes"] = hashes
-
-    renders_dir = meta_path.parent / "renders"
-    master = _resolve_master_render(meta, renders_dir)
-    if master is not None:
-        if not meta.get("master_render_filename"):
-            meta["master_render_filename"] = master.name
-        if not meta.get("latest_render_filename"):
-            meta["latest_render_filename"] = master.name
-        meta["needs_fast_finalize"] = True
-    _atomic_write_json(meta_path, meta)
-    return bool(meta.get("needs_fast_finalize"))
+    updated, needs_fast_finalize = record_asset_change(meta, dest, asset_key)
+    _atomic_write_json(meta_path, updated)
+    return needs_fast_finalize
 
 
 def _needs_fast_finalize_for_asset(dest: Path) -> bool:
@@ -1732,8 +1698,6 @@ async def _save_uploaded_image(
     slug: str,
     filename: str,
     file: UploadFile,
-    *,
-    apply_thumbnail_branding: bool = False,
 ) -> Path:
     """Validate/process first, then atomically replace the public asset."""
     try:
@@ -1753,24 +1717,8 @@ async def _save_uploaded_image(
     try:
         payload = await _read_image_upload(file)
         dest.parent.mkdir(parents=True, exist_ok=True)
+
         stage = _stage_uploaded_png(dest, payload)
-
-        if apply_thumbnail_branding:
-            title_text = ""
-            try:
-                from api.flowkit import _get_thumbnail_title
-                title_text = _get_thumbnail_title(slug)
-            except Exception:
-                logger.warning(
-                    "Could not load thumbnail title for video %s",
-                    slug,
-                    exc_info=True,
-                )
-            if not apply_fittips_thumbnail_branding(
-                stage, stage, title_text=title_text
-            ):
-                raise ThumbnailBrandingError("Thumbnail branding failed")
-
         track_finalize = filename in ("thumbnail.png", "cta.png")
         if track_finalize and (dest.parent.parent / "meta.json").is_file() and dest.is_file():
             backup = dest.with_name(f".{dest.name}.backup-{uuid4().hex}")
@@ -1778,6 +1726,7 @@ async def _save_uploaded_image(
 
         await _replace_uploaded_asset(stage, dest)
         stage = None
+
         if track_finalize:
             try:
                 _record_fast_finalize_asset(dest, filename.removesuffix(".png"))
@@ -1805,9 +1754,6 @@ async def _save_uploaded_image(
             409,
             "Không thể thay ảnh vì tệp đang được sử dụng; hãy chờ vài giây rồi thử lại",
         ) from exc
-    except ThumbnailBrandingError as exc:
-        logger.exception("Thumbnail post-processing failed for video %s", slug)
-        raise HTTPException(500, "Không thể xử lý Thumbnail; ảnh cũ vẫn được giữ nguyên") from exc
     except PermissionError as exc:
         logger.exception("No permission to write image asset: %s", dest)
         raise HTTPException(500, "Ứng dụng không có quyền ghi vào thư mục ảnh") from exc
@@ -1823,13 +1769,33 @@ async def _save_uploaded_image(
 
 
 @router.post("/{slug}/upload-card/{side}")
-async def upload_card(slug: str, side: str, file: UploadFile = File(...)):
+async def upload_card(
+    slug: str,
+    side: str,
+    file: UploadFile = File(...),
+    mode: Optional[str] = Query(None),
+):
     if side not in ("left", "right", "thumbnail", "cta"):
         raise HTTPException(400, "Invalid side")
+
+    if side != "thumbnail" and mode is not None and isinstance(mode, str) and mode.strip():
+        raise HTTPException(400, f"Tham số 'mode' chỉ áp dụng cho upload thumbnail, không áp dụng cho side '{side}'.")
+
+    if side == "thumbnail":
+        if isinstance(mode, str):
+            val = mode.strip().lower()
+        else:
+            val = "finished"
+        if val not in ("finished", "background"):
+            raise HTTPException(
+                400,
+                f"Chế độ upload thumbnail không hợp lệ: '{mode}'. Chỉ chấp nhận 'finished' hoặc 'background'.",
+            )
+        payload = await _read_image_upload(file)
+        return await publish_thumbnail(slug, payload, mode=val)
+
     fn = f"card-{side}.png" if side in ("left", "right") else f"{side}.png"
-    dest = await _save_uploaded_image(
-        slug, fn, file, apply_thumbnail_branding=side == "thumbnail"
-    )
+    dest = await _save_uploaded_image(slug, fn, file)
     return {
         "status": "saved",
         "url": f"/media/videos/{slug}/assets/{fn}",

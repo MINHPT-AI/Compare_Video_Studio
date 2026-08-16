@@ -4,6 +4,8 @@ Applies brand identity overlay: Logo PNG + Vietnamese Typography + Coach Dương
 Ensures zero overlap between text and portrait face.
 """
 import os
+import re
+import uuid
 import logging
 from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont, ImageFilter
@@ -109,8 +111,8 @@ def apply_fittips_thumbnail_branding(
         is_vertical = H > W
 
         # Parse topics if title contains "vs" or "VS"
-        if not topic_a and not topic_b and (" vs " in title_text.lower() or " vs\n" in title_text.lower() or "\nvs " in title_text.lower()):
-            parts = title_text.replace("\n", " ").split(" vs " if " vs " in title_text.lower() else " VS ")
+        if not topic_a and not topic_b and title_text:
+            parts = re.split(r"\s+[vV][sS]\s+|\s*\n\s*[vV][sS]\s*|\s*[vV][sS]\s*\n\s*", title_text.strip())
             if len(parts) >= 2:
                 topic_a = parts[0].strip()
                 topic_b = parts[1].strip()
@@ -226,9 +228,61 @@ def apply_fittips_thumbnail_branding(
         # Save output image
         output_image_path.parent.mkdir(parents=True, exist_ok=True)
         bg.convert("RGB").save(output_image_path, "PNG", quality=95)
-        logger.info(f"Successfully processed master thumbnail to {output_image_path}")
+        logger.info(f"Successfully processed master thumbnail from {bg_image_path} to {output_image_path}")
         return True
 
     except Exception as exc:
         logger.error(f"Error processing thumbnail branding: {exc}", exc_info=True)
         return False
+
+
+def process_thumbnail_branding(
+    source_path: Path,
+    dest_path: Path,
+    title_text: str = "",
+    topic_a: str = "",
+    topic_b: str = "",
+    portrait_path: Path = None,
+    logo_path: Path = None,
+) -> bool:
+    """
+    Standard idempotent branding helper:
+    Reads clean source, writes to an atomic stage file, validates, and replaces dest_path.
+    """
+    if not source_path.exists():
+        logger.error(f"Cannot brand thumbnail: source not found at {source_path}")
+        return False
+
+    dest_path.parent.mkdir(parents=True, exist_ok=True)
+    staging_file = dest_path.parent / f".{dest_path.name}.brand-stage-{uuid.uuid4().hex}"
+
+    try:
+        ok = apply_fittips_thumbnail_branding(
+            bg_image_path=source_path,
+            output_image_path=staging_file,
+            title_text=title_text,
+            topic_a=topic_a,
+            topic_b=topic_b,
+            portrait_path=portrait_path,
+            logo_path=logo_path,
+        )
+        if not ok or not staging_file.exists():
+            logger.error(f"Thumbnail branding generation failed for {source_path}")
+            return False
+
+        # Validate that output is a valid readable PNG
+        with Image.open(staging_file) as test_img:
+            test_img.verify()
+
+        os.replace(staging_file, dest_path)
+        logger.info(f"Atomically updated branded thumbnail from {source_path} to {dest_path}")
+        return True
+    except Exception as exc:
+        logger.error(f"Failed to atomically process thumbnail branding: {exc}", exc_info=True)
+        return False
+    finally:
+        if staging_file.exists():
+            try:
+                staging_file.unlink()
+            except OSError:
+                pass

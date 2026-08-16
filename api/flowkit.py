@@ -6,8 +6,8 @@ import httpx
 from fastapi import APIRouter, HTTPException, BackgroundTasks
 from pydantic import BaseModel
 from typing import List, Optional
-from api.paths import resolve_video_path, validate_video_slug
-from api.thumbnail_processor import apply_fittips_thumbnail_branding
+from api.paths import VIDEOS_DIR, resolve_video_path, validate_video_slug
+from api.thumbnail_service import publish_thumbnail
 
 router = APIRouter(tags=["flowkit"])
 
@@ -86,6 +86,13 @@ COACH_DUONGHOANG_CHARACTER = {
 }
 
 
+THUMBNAIL_NEGATIVE_PROMPT_CONSTRAINT = (
+    "BACKGROUND IMAGE ONLY. No text, no letters, no words, no numbers, "
+    "no typography, no logo, no watermark, no labels, no badges, no UI. "
+    "Leave clean safe areas for deterministic FITTIPS branding and headline overlays."
+)
+
+
 def enrich_prompt_for_character(prompt: str, scene_type: str, topic_a: str = "", topic_b: str = "") -> str:
     """
     Chuẩn hoá và bổ sung nhận diện nhân vật Coach_DuongHoang + bố cục chuẩn FITTIPS:
@@ -103,8 +110,13 @@ def enrich_prompt_for_character(prompt: str, scene_type: str, topic_a: str = "",
             "Single hero presenter. Top-left reserved clean space for logo. High resolution studio lighting, natural skin texture, NOT CGI, NOT 3D model."
         )
         if "Coach_DuongHoang" in raw_prompt or "Coach" in raw_prompt:
-            return raw_prompt
-        return f"{prefix} Scene topic: {raw_prompt}" if raw_prompt else prefix
+            base = raw_prompt
+        else:
+            base = f"{prefix} Scene topic: {raw_prompt}" if raw_prompt else prefix
+
+        if THUMBNAIL_NEGATIVE_PROMPT_CONSTRAINT not in base:
+            base = f"{base}. {THUMBNAIL_NEGATIVE_PROMPT_CONSTRAINT}"
+        return base
 
     elif stype == "cta":
         prefix = (
@@ -420,13 +432,18 @@ async def download_single_image(req: DownloadSingleRequest):
             img_resp = await client.get(url, headers=CDN_HEADERS, timeout=30.0)
             if img_resp.status_code != 200:
                 raise HTTPException(status_code=502, detail=f"Tải ảnh thất bại: HTTP {img_resp.status_code}")
-            dest_file = assets_dir / filename
-            dest_file.write_bytes(img_resp.content)
-            
-            # Nếu là thumbnail.png, tự động chạy hậu xử lý Fittips (Logo + Chữ Tiếng Việt)
             if filename == "thumbnail.png":
                 title_text = _get_thumbnail_title(req.video_slug, title_override=req.title_text or "")
-                apply_fittips_thumbnail_branding(dest_file, dest_file, title_text=title_text)
+                res = await publish_thumbnail(
+                    slug=req.video_slug,
+                    payload=img_resp.content,
+                    mode="background",
+                    title_text=title_text,
+                )
+                return {"status": "success", "filename": filename, "url": res.get("url")}
+            else:
+                dest_file = assets_dir / filename
+                dest_file.write_bytes(img_resp.content)
 
             return {"status": "success", "filename": filename}
 
@@ -536,17 +553,35 @@ async def download_flowkit_images(req: DownloadImagesRequest):
                 }
                 img_resp = await client.get(url, headers=CDN_HEADERS, timeout=30.0)
                 if img_resp.status_code == 200:
-                    dest_path.write_bytes(img_resp.content)
-                    # Nếu là thumbnail.png, tự động chạy hậu xử lý Fittips (Logo + Chữ Tiếng Việt)
                     if filename == "thumbnail.png":
                         title_text = _get_thumbnail_title(video_slug)
-                        apply_fittips_thumbnail_branding(dest_path, dest_path, title_text=title_text)
-                    downloaded += 1
+                        try:
+                            await publish_thumbnail(
+                                slug=video_slug,
+                                payload=img_resp.content,
+                                mode="background",
+                                title_text=title_text,
+                            )
+                            downloaded += 1
+                        except Exception as exc:
+                            import logging
+                            logging.getLogger(__name__).error(f"Failed to publish downloaded thumbnail for {video_slug}: {exc}")
+                            if "failed_items" not in locals():
+                                failed_items = []
+                            failed_items.append("thumbnail")
+                    else:
+                        dest_path.write_bytes(img_resp.content)
+                        downloaded += 1
                 else:
-
+                    if "failed_items" not in locals():
+                        failed_items = []
+                    failed_items.append(filename)
                     print(f"Failed to download {filename} from {url}, status {img_resp.status_code}")
             
-            return {"status": "success", "downloaded": downloaded, "total": len(scenes)}
+            result = {"status": "success", "downloaded": downloaded, "total": len(scenes)}
+            if "failed_items" in locals() and failed_items:
+                result["failed_items"] = failed_items
+            return result
     except (httpx.ConnectError, httpx.TimeoutException):
         raise _flowkit_unavailable_exception()
     except Exception as e:

@@ -1,14 +1,19 @@
 """Videos API — list, get, delete."""
+from datetime import datetime, timezone
 import json
-import shutil
+import logging
 from pathlib import Path
-from typing import Optional
+from typing import Annotated, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from api.paths import VIDEOS_DIR, resolve_video_path
+from api.paths import SCHEDULE_FILE, VIDEOS_DIR, get_schedule_lock, resolve_video_path
 from api.pipeline import get_pipeline_lock
+from api.video_deletion import is_delete_pending, request_video_deletion
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -37,6 +42,8 @@ def _video_info(slug: str, full: bool = False) -> Optional[dict]:
     except ValueError:
         return None
     if not vdir.exists():
+        return None
+    if is_delete_pending(vdir):
         return None
 
     meta: dict = {}
@@ -164,6 +171,60 @@ def list_videos():
     return results
 
 
+def _created_sort_key(created_at: str, video_dir: Path) -> tuple[float, str]:
+    raw = str(created_at or "").strip()
+    if raw:
+        try:
+            parsed = datetime.fromisoformat(raw.replace("Z", "+00:00"))
+            if parsed.tzinfo is None:
+                parsed = parsed.replace(tzinfo=timezone.utc)
+            return parsed.timestamp(), video_dir.name
+        except ValueError:
+            pass
+    try:
+        return video_dir.stat().st_ctime_ns / 1_000_000_000, video_dir.name
+    except OSError:
+        return 0.0, video_dir.name
+
+
+def _library_created_at(video_dir: Path) -> str:
+    try:
+        meta = json.loads((video_dir / "meta.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return ""
+    return str(meta.get("created_at") or "") if isinstance(meta, dict) else ""
+
+
+@router.get("/library")
+def list_video_library(
+    page: Annotated[int, Query(ge=1)] = 1,
+    page_size: Annotated[int, Query(ge=1, le=50)] = 8,
+):
+    candidates: list[tuple[str, Path]] = []
+    if VIDEOS_DIR.exists():
+        for video_dir in VIDEOS_DIR.iterdir():
+            if not video_dir.is_dir() or video_dir.name.startswith(".") or is_delete_pending(video_dir):
+                continue
+            candidates.append((_library_created_at(video_dir), video_dir))
+    candidates.sort(key=lambda pair: _created_sort_key(pair[0], pair[1]), reverse=True)
+    total = len(candidates)
+    total_pages = max(1, (total + page_size - 1) // page_size)
+    effective_page = min(page, total_pages)
+    start = (effective_page - 1) * page_size
+    page_items = []
+    for _, video_dir in candidates[start:start + page_size]:
+        info = _video_info(video_dir.name)
+        if info:
+            page_items.append(info)
+    return {
+        "items": page_items,
+        "page": effective_page,
+        "page_size": page_size,
+        "total": total,
+        "total_pages": total_pages,
+    }
+
+
 @router.get("/{slug}")
 def get_video(slug: str):
     info = _video_info(slug, full=True)
@@ -175,19 +236,55 @@ def get_video(slug: str):
 @router.delete("/{slug}")
 async def delete_video(slug: str):
     try:
-        vdir = resolve_video_path(slug, videos_root=VIDEOS_DIR)
+        vdir = resolve_video_path(slug, videos_root=VIDEOS_DIR, allow_pending_delete=True)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     if not vdir.exists():
         raise HTTPException(404, "Video not found")
-    lock = get_pipeline_lock(slug)
-    if lock.locked():
-        raise HTTPException(409, "Video đang được xử lý; không thể xóa lúc này")
-    async with lock:
-        if not vdir.exists():
-            raise HTTPException(404, "Video not found")
-        shutil.rmtree(vdir)
-    return {"status": "deleted", "slug": slug}
+    # Lock ordering is always schedule -> video. Schedule activation uses the same
+    # ordering, so a Facebook upload cannot slip between this check and deletion.
+    async with get_schedule_lock():
+        lock = get_pipeline_lock(slug)
+        if lock.locked():
+            raise HTTPException(409, "Video đang được xử lý; không thể xóa lúc này")
+        async with lock:
+            if not vdir.exists():
+                raise HTTPException(404, "Video not found")
+
+            if SCHEDULE_FILE.exists():
+                try:
+                    rows = json.loads(SCHEDULE_FILE.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError) as exc:
+                    logger.exception("Cannot verify Facebook schedule before deleting video '%s'", slug)
+                    raise HTTPException(
+                        500,
+                        "Không thể kiểm tra lịch đăng Facebook; video chưa được xóa."
+                    ) from exc
+                if not isinstance(rows, list):
+                    raise HTTPException(500, "Dữ liệu lịch đăng Facebook không hợp lệ; video chưa được xóa.")
+                active = any(
+                    isinstance(row, dict)
+                    and row.get("video_slug") == slug
+                    and row.get("facebook_post_id")
+                    and row.get("trang_thai") == "scheduled"
+                    for row in rows
+                )
+                if active:
+                    raise HTTPException(
+                        409,
+                        "Video đang có lịch đăng Facebook đang hoạt động. Vui lòng hủy lịch đăng bài trên Facebook trước khi xóa video."
+                    )
+
+            try:
+                result = await request_video_deletion(vdir, VIDEOS_DIR, slug)
+            except OSError as exc:
+                logger.exception("Error removing video directory for '%s'", slug)
+                raise HTTPException(
+                    500,
+                    "Lỗi hệ thống khi xóa thư mục video; vui lòng kiểm tra nhật ký máy chủ."
+                ) from exc
+
+    return JSONResponse(status_code=202 if result["pending"] else 200, content=result)
 
 
 class LineUpdate(BaseModel):

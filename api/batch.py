@@ -16,13 +16,26 @@ from pydantic import BaseModel
 
 from api.paths import (
     WEBAPP_DIR, VIDEOS_DIR, AVATARS_DIR, MUSIC_DIR,
-    SCRIPTS_DIR, TEMPLATES_DIR, CONTENT_DIR, ENV_FILE,
+    SCRIPTS_DIR, TEMPLATES_DIR, CONTENT_DIR, ENV_FILE, resolve_video_path,
 )
+from api.video_deletion import is_delete_pending
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 CSV_FILE = CONTENT_DIR / "database.csv"
+
+
+def _live_batch_project(slug: str) -> Path:
+    try:
+        project = resolve_video_path(
+            slug, videos_root=VIDEOS_DIR, allow_pending_delete=True
+        )
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if is_delete_pending(project):
+        raise HTTPException(409, "Video đang chờ xóa; không thể tiếp tục ghi dữ liệu vào project này")
+    return project
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -234,7 +247,7 @@ def _record_video_slug(record: dict) -> str:
     if content_id and VIDEOS_DIR.is_dir():
         for project_dir in VIDEOS_DIR.iterdir():
             meta_path = project_dir / "meta.json"
-            if not project_dir.is_dir() or not meta_path.is_file():
+            if not project_dir.is_dir() or is_delete_pending(project_dir) or not meta_path.is_file():
                 continue
             try:
                 owner = str(json.loads(meta_path.read_text(encoding="utf-8")).get("content_id") or "")
@@ -246,7 +259,7 @@ def _record_video_slug(record: dict) -> str:
     if isinstance(explicit, str) and explicit.strip():
         explicit_slug = slugify(explicit.strip())
         explicit_dir = VIDEOS_DIR / explicit_slug
-        if explicit_dir.is_dir():
+        if explicit_dir.is_dir() and not is_delete_pending(explicit_dir):
             try:
                 owner = str(json.loads(
                     (explicit_dir / "meta.json").read_text(encoding="utf-8")
@@ -261,7 +274,7 @@ def _record_video_slug(record: dict) -> str:
         f"{record.get('topic_a', '')}-vs-{record.get('topic_b', '')}"
     )
     legacy_dir = VIDEOS_DIR / legacy
-    if legacy and legacy_dir.is_dir():
+    if legacy and legacy_dir.is_dir() and not is_delete_pending(legacy_dir):
         meta_path = legacy_dir / "meta.json"
         try:
             owner = str(json.loads(meta_path.read_text(encoding="utf-8")).get("content_id") or "")
@@ -527,13 +540,14 @@ def get_csv_rows(status: Optional[str] = None):
             continue
         video_slug = _record_video_slug(row)
         project_dir = VIDEOS_DIR / video_slug
+        project_pending_delete = is_delete_pending(project_dir)
         project_assets = project_dir / "assets"
         # Prepared/reviewed project assets take precedence; CSV paths remain a
         # migration fallback for projects that have not been prepared yet.
-        has_thumbnail = (project_assets / "thumbnail.png").is_file() or resolve_image_path(row.get("thumbnail_path", "")) is not None
-        has_cta = (project_assets / "cta.png").is_file() or resolve_image_path(row.get("cta_path", "")) is not None
-        has_card_left = (project_assets / "card-left.png").is_file() or resolve_image_path(row.get("card_left_path", "")) is not None
-        has_card_right = (project_assets / "card-right.png").is_file() or resolve_image_path(row.get("card_right_path", "")) is not None
+        has_thumbnail = (not project_pending_delete and (project_assets / "thumbnail.png").is_file()) or resolve_image_path(row.get("thumbnail_path", "")) is not None
+        has_cta = (not project_pending_delete and (project_assets / "cta.png").is_file()) or resolve_image_path(row.get("cta_path", "")) is not None
+        has_card_left = (not project_pending_delete and (project_assets / "card-left.png").is_file()) or resolve_image_path(row.get("card_left_path", "")) is not None
+        has_card_right = (not project_pending_delete and (project_assets / "card-right.png").is_file()) or resolve_image_path(row.get("card_right_path", "")) is not None
         has_script = isinstance(row.get("lines"), list) and bool(row.get("lines"))
         has_script = has_script or bool(str(row.get("script_path") or "").strip())
         
@@ -556,7 +570,7 @@ def get_csv_rows(status: Optional[str] = None):
             "has_card_left": has_card_left,
             "has_card_right": has_card_right,
             "images_ready": (
-                _project_images_ready(project_dir) if project_dir.is_dir()
+                _project_images_ready(project_dir) if project_dir.is_dir() and not project_pending_delete
                 else has_thumbnail and has_cta and has_card_left and has_card_right
             ),
         })
@@ -575,7 +589,7 @@ def _approve_batch_images_unlocked(content_id: str):
             "Chỉ project ở trạng thái Awaiting_Image_Review mới được duyệt ảnh",
         )
     slug = _record_video_slug(record)
-    vdir = VIDEOS_DIR / slug
+    vdir = _live_batch_project(slug)
     try:
         lines = json.loads((vdir / "lines.json").read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -821,7 +835,7 @@ async def batch_ws(websocket: WebSocket):
                 await project_lock.acquire()
                 lock_acquired = True
                 # ── Setup video directory ────────────────────────────────
-                vdir = VIDEOS_DIR / slug
+                vdir = _live_batch_project(slug)
                 if mode == "render_ready" and (
                     not (vdir / "meta.json").is_file()
                     or not (vdir / "lines.json").is_file()

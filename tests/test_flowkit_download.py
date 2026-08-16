@@ -39,10 +39,16 @@ class TestFlowkitDownloadApi(unittest.TestCase):
         resp_reqs.status_code = 200
         resp_reqs.json.return_value = []
 
-        # Mock image download
+        # Mock image download with valid PNG
+        from io import BytesIO
+        from PIL import Image
+        buf = BytesIO()
+        Image.new("RGB", (1080, 1920), (30, 60, 90)).save(buf, format="PNG")
+        valid_png = buf.getvalue()
+
         resp_img = MagicMock()
         resp_img.status_code = 200
-        resp_img.content = b"fake_png_data"
+        resp_img.content = valid_png
 
         mock_client.get.side_effect = [resp_projects, resp_videos, resp_scenes, resp_reqs, resp_img, resp_img, resp_img, resp_img]
 

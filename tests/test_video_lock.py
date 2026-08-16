@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from api import pipeline, videos
+from api import paths, pipeline, videos
 
 
 class VideoLockTests(unittest.TestCase):
@@ -15,13 +15,12 @@ class VideoLockTests(unittest.TestCase):
                 root = Path(tmp)
                 project = root / "demo"
                 project.mkdir()
-                lock = asyncio.Lock()
+                lock = paths.get_pipeline_lock("demo")
                 await lock.acquire()
                 try:
                     with (
                         patch.object(videos, "VIDEOS_DIR", root),
-                        patch.object(videos, "resolve_video_path", lambda slug, videos_root=None: project),
-                        patch.object(pipeline, "_PIPELINE_LOCKS", {"demo": lock}),
+                        patch.object(videos, "resolve_video_path", lambda slug, videos_root=None, **kwargs: project),
                     ):
                         with self.assertRaises(videos.HTTPException) as raised:
                             await videos.delete_video("demo")

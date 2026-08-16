@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from api.paths import ENV_FILE, resolve_video_path
+from api.thumbnail_service import publish_thumbnail
 
 router = APIRouter()
 
@@ -259,14 +260,15 @@ async def generate_image(req: ImageReq):
 
     assets_dir.mkdir(parents=True, exist_ok=True)
 
-    dest = assets_dir / filename
-    dest.write_bytes(image_bytes)
-
     if filename == "thumbnail.png":
-        from api.thumbnail_processor import apply_fittips_thumbnail_branding
-        from api.flowkit import _get_thumbnail_title
-        title_text = _get_thumbnail_title(req.slug)
-        apply_fittips_thumbnail_branding(dest, dest, title_text=title_text)
+        return await publish_thumbnail(
+            slug=req.slug,
+            payload=image_bytes,
+            mode="background",
+        )
+    else:
+        dest = assets_dir / filename
+        dest.write_bytes(image_bytes)
 
     return {
         "status": "saved",
