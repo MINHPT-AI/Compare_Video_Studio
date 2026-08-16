@@ -1,0 +1,86 @@
+# ==============================================================================
+# Auto Compare Video WebApp - Git Ignore Configuration
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# Security & Credentials (NEVER COMMIT TO GIT)
+# ------------------------------------------------------------------------------
+.env
+.env.local
+.env.*.local
+data/.secret.key
+
+# ------------------------------------------------------------------------------
+# Local Runtime Data (User Assets, Videos & Databases)
+# ------------------------------------------------------------------------------
+data/videos/*
+!data/videos/.gitkeep
+
+data/avatars/*
+!data/avatars/.gitkeep
+
+data/music/*
+!data/music/.gitkeep
+
+data/content/content.db
+data/content/content.db-journal
+data/content/content.db-wal
+data/content/backups/*
+!data/content/backups/.gitkeep
+
+data/schedule.json
+data/fanpages.json
+data/.tmp/
+data/output_*.png
+
+# ------------------------------------------------------------------------------
+# Temporary Output & Test Junk Files
+# ------------------------------------------------------------------------------
+output/
+test_npm/
+test.png
+test_quality.png
+test_thumb.png
+test_thumb_out.png
+
+# ------------------------------------------------------------------------------
+# Logs
+# ------------------------------------------------------------------------------
+logs/*.log
+!logs/.gitkeep
+*.log
+server-restart.*.log
+
+# ------------------------------------------------------------------------------
+# Python & Virtual Environments
+# ------------------------------------------------------------------------------
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+env/
+ENV/
+
+# ------------------------------------------------------------------------------
+# Node / Frontend Build & Caches
+# ------------------------------------------------------------------------------
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# ------------------------------------------------------------------------------
+# IDEs & System Files
+# ------------------------------------------------------------------------------
+.codex/
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+Desktop.ini

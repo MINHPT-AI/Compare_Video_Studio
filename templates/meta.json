@@ -1,0 +1,5 @@
+{
+  "id": "{{SLUG}}",
+  "name": "{{TITLE}}",
+  "description": "Video so sánh {{TOPIC_A}} vs {{TOPIC_B}}"
+}

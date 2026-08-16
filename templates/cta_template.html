@@ -1,0 +1,285 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1080, height=1920">
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;700;800;900&display=swap');
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    width: 1080px;
+    height: 1920px;
+    overflow: hidden;
+    font-family: 'Be Vietnam Pro', sans-serif;
+    position: relative;
+    background: linear-gradient(180deg, #FF6B1A 0%, #FF5500 30%, #E04000 100%);
+  }
+
+  /* === DECORATIVE === */
+  .deco-circle {
+    position: absolute;
+    border-radius: 50%;
+    opacity: 0.12;
+  }
+  .dc1 { width: 400px; height: 400px; background: #FFD700; top: -100px; right: -80px; }
+  .dc2 { width: 250px; height: 250px; background: white; bottom: 500px; left: -60px; }
+
+  .stripes {
+    position: absolute; inset: 0;
+    background: repeating-linear-gradient(-45deg, transparent, transparent 60px, rgba(255,255,255,0.04) 60px, rgba(255,255,255,0.04) 62px);
+    pointer-events: none;
+  }
+
+  /* === LOGO === */
+  .logo-area {
+    position: absolute;
+    top: 35px;
+    left: 35px;
+    z-index: 10;
+  }
+  .logo-area img {
+    height: 90px;
+    border-radius: 10px;
+  }
+
+  /* === SPEECH BUBBLE (decorative) === */
+  .speech-bubble {
+    position: absolute;
+    top: 55px;
+    left: 300px;
+    z-index: 8;
+  }
+  .speech-dot {
+    display: inline-block;
+    width: 18px;
+    height: 18px;
+    background: white;
+    border-radius: 50%;
+    margin: 0 4px;
+    opacity: 0.9;
+  }
+  .speech-dot:nth-child(2) { width: 14px; height: 14px; opacity: 0.6; }
+  .speech-dot:nth-child(3) { width: 10px; height: 10px; opacity: 0.4; }
+
+  /* === TOPIC REMINDER === */
+  .topic-reminder {
+    position: absolute;
+    top: 40px;
+    right: 40px;
+    z-index: 8;
+  }
+  .topic-pill {
+    background: rgba(0,0,0,0.25);
+    color: white;
+    font-weight: 800;
+    font-size: 28px;
+    padding: 10px 25px;
+    border-radius: 30px;
+    letter-spacing: 0.05em;
+    backdrop-filter: blur(5px);
+  }
+
+  /* === QUOTE MARKS === */
+  .quote-mark {
+    position: absolute;
+    font-size: 200px;
+    font-weight: 900;
+    color: rgba(255,255,255,0.12);
+    line-height: 1;
+    z-index: 2;
+  }
+  .qm-open { top: 100px; left: 40px; }
+  .qm-close { bottom: 650px; right: 40px; transform: rotate(180deg); }
+
+  /* === AVATAR AREA === */
+  .avatar-area {
+    position: absolute;
+    top: 100px;
+    left: 0;
+    right: 0;
+    height: 900px;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    z-index: 5;
+  }
+  .avatar-area img {
+    max-width: 850px;
+    max-height: 850px;
+    object-fit: contain;
+    border-radius: 20px;
+    box-shadow: 0 15px 50px rgba(0,0,0,0.25);
+  }
+
+  /* === CTA TEXT AREA === */
+  .cta-area {
+    position: absolute;
+    bottom: 220px;
+    left: 60px;
+    right: 60px;
+    z-index: 10;
+    text-align: center;
+  }
+
+  .cta-line {
+    display: block;
+    margin-bottom: 10px;
+  }
+
+  .cta-text-main {
+    font-weight: 900;
+    font-size: 84px;
+    color: white;
+    text-transform: uppercase;
+    line-height: 1.15;
+    text-shadow: 3px 3px 0 rgba(0,0,0,0.2);
+  }
+
+  .cta-text-accent {
+    font-weight: 900;
+    font-size: 84px;
+    color: #FFD700;
+    text-transform: uppercase;
+    line-height: 1.15;
+    text-shadow: 3px 3px 0 rgba(0,0,0,0.2);
+  }
+
+  .cta-text-sub {
+    font-weight: 800;
+    font-size: 56px;
+    color: white;
+    line-height: 1.3;
+    text-shadow: 2px 2px 0 rgba(0,0,0,0.15);
+  }
+
+  /* Brush stroke behind CTA */
+  .cta-brush {
+    background: rgba(0,0,0,0.2);
+    padding: 15px 35px;
+    border-radius: 12px;
+    display: inline-block;
+  }
+
+  /* === SOCIAL ICONS === */
+  .social-bar {
+    position: absolute;
+    bottom: 80px;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: center;
+    gap: 40px;
+    z-index: 10;
+  }
+  .social-icon {
+    width: 70px;
+    height: 70px;
+    border-radius: 50%;
+    display: grid;
+    place-items: center;
+    font-size: 34px;
+    color: white;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.2);
+  }
+  .si-q { background: #FFD700; }
+  .si-heart { background: #FF4444; }
+  .si-chat { background: #1B8C3E; }
+
+  /* === BOTTOM BAR === */
+  .bottom-bar {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 60px;
+    background: rgba(0,0,0,0.35);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 20;
+  }
+  .bottom-bar span {
+    color: rgba(255,255,255,0.85);
+    font-weight: 700;
+    font-size: 26px;
+    letter-spacing: 0.04em;
+  }
+
+  /* === POINTING ARROW (decorative) === */
+  .point-arrow {
+    position: absolute;
+    bottom: 380px;
+    right: 80px;
+    z-index: 8;
+    font-size: 60px;
+    transform: rotate(45deg);
+    opacity: 0.6;
+    color: white;
+  }
+</style>
+</head>
+<body>
+  <!-- Decorative -->
+  <div class="deco-circle dc1"></div>
+  <div class="deco-circle dc2"></div>
+  <div class="stripes"></div>
+  <div class="quote-mark qm-open">❝</div>
+  <div class="quote-mark qm-close">❝</div>
+
+  <!-- Logo -->
+  <div class="logo-area">
+    <img id="logo" src="" alt="FITTIPS">
+  </div>
+
+  <!-- Speech bubble dots -->
+  <div class="speech-bubble">
+    <span class="speech-dot"></span>
+    <span class="speech-dot"></span>
+    <span class="speech-dot"></span>
+  </div>
+
+  <!-- Topic reminder pill -->
+  <div class="topic-reminder">
+    <span id="topic-pill" class="topic-pill">KETO VS EAT CLEAN</span>
+  </div>
+
+  <!-- Avatar -->
+  <div class="avatar-area">
+    <img id="avatar" src="" alt="Dương Hoàng">
+  </div>
+
+  <!-- Pointing arrow -->
+  <div class="point-arrow">👇</div>
+
+  <!-- CTA Text -->
+  <div class="cta-area">
+    <span class="cta-line">
+      <span class="cta-brush">
+        <span id="cta-line1" class="cta-text-accent">BÌNH LUẬN</span>
+      </span>
+    </span>
+    <span class="cta-line">
+      <span id="cta-line2" class="cta-text-sub">trải nghiệm của bạn</span>
+    </span>
+    <span class="cta-line">
+      <span class="cta-brush" style="background: rgba(255,215,0,0.2);">
+        <span id="cta-line3" class="cta-text-main">BÊN DƯỚI NHÉ!</span>
+      </span>
+    </span>
+  </div>
+
+  <!-- Social icons -->
+  <div class="social-bar">
+    <div class="social-icon si-q">❓</div>
+    <div class="social-icon si-heart">❤</div>
+    <div class="social-icon si-chat">💬</div>
+  </div>
+
+  <!-- Bottom bar -->
+  <div class="bottom-bar">
+    <span>FITTIPS®  —  For an ideal body</span>
+  </div>
+</body>
+</html>

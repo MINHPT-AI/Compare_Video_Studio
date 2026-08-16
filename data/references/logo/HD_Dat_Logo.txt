@@ -1,0 +1,3 @@
+HƯỚNG DẪN ĐẶT FILE LOGO:
+Sếp vui lòng thả file logo thương hiệu Fittips (định dạng PNG nét cao, nền trong suốt) vào thư mục này với tên file:
+logo_fittips.png

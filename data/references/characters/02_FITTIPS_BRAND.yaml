@@ -1,0 +1,65 @@
+brand:
+  id: FITTIPS
+  name: "FITTIPS"
+  tagline: "For an ideal body"
+
+logo:
+  source_file: "FITTIPS_LOGO.png"
+  asset_lock: true
+  position: "top-left"
+  mandatory: true
+
+  rules:
+    - "Use the supplied FITTIPS_LOGO.png as the brand reference."
+    - "Do not invent a replacement logo."
+    - "Do not redesign the FITTIPS wordmark."
+    - "Do not replace the icon."
+    - "Do not change the spelling."
+    - "Do not generate a different fitness logo."
+    - "Do not add an invented FITTIPS logo to clothing."
+    - "Keep sufficient safe margin around the logo."
+
+brand_colors:
+  primary:
+    orange: "#E8600A"
+    green: "#2EAA15"
+
+  supporting:
+    black: "#111111"
+    white: "#FFFFFF"
+    yellow: "#FFD400"
+
+visual_identity:
+  style:
+    - "energetic fitness"
+    - "modern social media"
+    - "high contrast"
+    - "clean commercial advertising"
+    - "Vietnamese fitness audience"
+
+  preferred_background:
+    - orange
+    - orange gradient
+    - orange and green split
+    - dark fitness environment with orange highlights
+
+typography:
+  style:
+    - bold
+    - condensed
+    - high-impact
+    - mobile-readable
+
+  priority:
+    - white
+    - yellow
+    - green
+    - black
+
+prohibited:
+  - "random logo"
+  - "AI-generated replacement logo"
+  - "misspelled FITTIPS"
+  - "unrelated brand identity"
+  - "luxury fashion aesthetic"
+  - "pastel aesthetic"

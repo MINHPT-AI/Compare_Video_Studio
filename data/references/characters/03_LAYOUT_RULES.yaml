@@ -1,0 +1,88 @@
+canvas:
+  aspect_ratio: "9:16"
+  orientation: portrait
+  target_platforms:
+    - TikTok
+    - Facebook Reels
+    - YouTube Shorts
+
+global:
+  logo:
+    position: "top-left"
+    mandatory: true
+    source: "FITTIPS_LOGO.png"
+
+  character:
+    id: "Coach_DuongHoang"
+    identity_lock: true
+
+  safe_area:
+    top: "8%"
+    bottom: "10%"
+    left: "5%"
+    right: "5%"
+
+thumbnail:
+  objective: "Stop scrolling and communicate the topic within 1-2 seconds."
+
+  character_position:
+    vertical: "bottom"
+    preferred_horizontal: "center or lower-right"
+    scale: "large"
+    visible_body: "waist-up or upper body"
+
+  character_pose:
+    primary: "pointing upward toward headline/comparison content"
+    alternatives:
+      - "pointing upward with both index fingers"
+      - "one finger pointing upward"
+      - "looking upward toward comparison"
+
+  information_position:
+    primary: "upper half"
+    comparison_visuals: "upper-middle"
+    headline: "upper-middle"
+
+  composition_order:
+    1: "FITTIPS logo — top-left"
+    2: "comparison imagery"
+    3: "main hook/headline"
+    4: "Coach_DuongHoang at bottom"
+    5: "Coach points upward toward information"
+
+  prohibited:
+    - "character covering headline"
+    - "logo anywhere except top-left"
+    - "tiny character"
+    - "generic fitness model replacing Coach_DuongHoang"
+
+cta:
+  objective: "Drive comments, follows, saves or engagement."
+
+  character_position:
+    vertical: "upper half"
+    preferred_horizontal: "center or upper-right"
+    scale: "large"
+
+  character_pose:
+    primary: "pointing downward toward CTA text"
+    alternatives:
+      - "both index fingers pointing downward"
+      - "one hand pointing downward"
+
+  information_position:
+    cta_text: "lower half"
+    engagement_icons: "near bottom"
+
+  composition_order:
+    1: "FITTIPS logo — top-left"
+    2: "Coach_DuongHoang in upper area"
+    3: "Coach points downward"
+    4: "CTA message in lower half"
+    5: "optional comment/follow/save visual cues"
+
+  prohibited:
+    - "CTA text above character"
+    - "character pointing upward"
+    - "logo anywhere except top-left"
+    - "generic fitness model replacing Coach_DuongHoang"

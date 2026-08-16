@@ -1,0 +1,20 @@
+{
+  "name": "{{SLUG}}",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "hyperframes": "0.7.58",
+    "gsap": "3.14.2"
+  },
+  "scripts": {
+    "sync-channel": "node scripts/sync-channel.mjs",
+    "predev": "npm run sync-channel",
+    "dev": "hyperframes preview",
+    "precheck": "npm run sync-channel",
+    "check": "hyperframes check",
+    "prerender": "npm run sync-channel",
+    "render": "hyperframes render",
+    "prepublish": "npm run sync-channel",
+    "publish": "hyperframes publish"
+  }
+}

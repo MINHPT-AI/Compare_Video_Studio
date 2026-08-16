@@ -1,0 +1,97 @@
+character:
+  id: Coach_DuongHoang
+  display_name: "Dương Hoàng"
+  role: "Female Fitness Coach / FITTIPS Presenter"
+
+identity:
+  gender: female
+  ethnicity: Vietnamese
+  nationality: Vietnamese
+  age_appearance: "approximately 35-40"
+  body_type: "athletic, fit, feminine, natural proportions"
+  skin_tone: "warm light-medium Asian skin tone"
+
+face:
+  priority: CRITICAL
+  identity_lock: true
+  shape: "soft oval Asian female face"
+  expression_default: "friendly, confident, energetic smile"
+  eyes: "dark brown, natural Asian eye shape"
+  eyebrows: "natural dark eyebrows"
+  nose: "natural proportion matching reference"
+  lips: "natural full lips, warm pink-red tone"
+  instruction: >
+    Facial identity must come from the supplied Coach_DuongHoang
+    reference photographs. Do not invent, beautify, westernize,
+    reshape or substitute the face with a generic fitness model.
+
+hair:
+  color: black
+  instruction: >
+    Preserve the recognizable hairstyle and hair characteristics
+    from the selected reference image unless the requested activity
+    logically requires tying the hair back.
+
+body:
+  build: "athletic Vietnamese woman"
+  muscularity: "fit and toned, not bodybuilder"
+  proportions: "natural feminine athletic proportions"
+  instruction: >
+    Full-body proportions should primarily follow
+    Coach_DuongHoang_FULLBODY.png.
+
+reference_images:
+  primary_face:
+    file: "Coach_DuongHoang_FRONT.png"
+    purpose: "PRIMARY facial identity reference"
+    priority: 1
+
+  secondary_face:
+    file: "Coach_DuongHoang_3Q.png"
+    purpose: "three-quarter facial geometry and alternate angle"
+    priority: 2
+
+  body:
+    file: "Coach_DuongHoang_FULLBODY.png"
+    purpose: "body proportions, athletic physique and full-body appearance"
+    priority: 3
+
+reference_policy:
+  face_source:
+    - "Coach_DuongHoang_FRONT.png"
+    - "Coach_DuongHoang_3Q.png"
+
+  body_source:
+    - "Coach_DuongHoang_FULLBODY.png"
+
+  forbidden:
+    - "generic Asian fitness model"
+    - "stock fitness model"
+    - "different Vietnamese woman"
+    - "face reconstruction from text alone"
+    - "changing ethnicity"
+    - "changing apparent age significantly"
+    - "exaggerated beauty retouching"
+    - "changing facial geometry"
+    - "inventing a new face"
+
+wardrobe:
+  default:
+    type: "professional fitness outfit"
+    style: "sporty, healthy, professional"
+  allowed_colors:
+    - orange
+    - black
+    - green
+    - white
+
+visual_style:
+  primary: "photorealistic"
+  secondary: "commercial fitness photography"
+  quality: "high-end advertising photography"
+  mood:
+    - energetic
+    - healthy
+    - friendly
+    - credible
+    - professional

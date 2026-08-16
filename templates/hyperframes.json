@@ -1,0 +1,12 @@
+{
+  "version": "0.7.58",
+  "compositions": {
+    "main": {
+      "entry": "index.html",
+      "width": 1080,
+      "height": 1920,
+      "fps": 30,
+      "duration": 44
+    }
+  }
+}
